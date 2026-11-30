@@ -71,7 +71,7 @@ class riddle : public room { // задача
   bool massiv[N]; //ответ в двоичном
   void show_task();
 };
-
+//
 class device : public riddle{ // устройство
   bool castle; // Замок (закрыт или открыт)
   int attempts; // кол-во попыток
