@@ -6,17 +6,17 @@ using namespace std;
 
 class gamer { // игрок
   protected:
-  int hp, point, atack, c_heal, lvl;
+  int hp, point, atack, count_heal, lvl, max_point;
   string name;
   public:
   gamer();
   gamer(int _hp, int _point, int _atack, int _c_heal,int _lvl, string _name);
-  int attack(int def_en); // атака врага 
+  int attack(); // атака врага +
   int evasion(); // возвращает значение которое будет срезано
-  int heal(); // если c_heal==0 вернет 0, иначе 1
-  void get_damage(int dam);
-  int lvl_up(int p_enemy);
-  void write_name();
+  int heal_g(); // если c_heal==0 вернет 0, иначе количество хилок +
+  void get_damage(int dam); // получит урон
+  int lvl_up(int p_enemy); // повышение уровня +
+  void write_name(); // Ввод пользователя своего имени 
 };
 class interact { // взаимодействие
   protected:
@@ -87,6 +87,33 @@ class device : public riddle, public interact { // устройство
   bool get_castle(); // получить состояние замка
   void reset_attempts();
 };
+
+int gamer::attack() {
+  return atack;
+}
+void gamer::get_damage(int damage) {
+  hp -= damage;
+}
+int gamer::evasion() {
+  return atack*0.5;
+}
+int gamer::lvl_up(int p_enemy) {
+  if (p_enemy <=0) return 0;
+  point +=p_enemy;
+  if (max_point <=point) {
+    lvl++;
+    point -= max_point;
+    max_point *= 10;
+  }
+  return 1;
+}
+int gamer::heal_g() {
+  if (count_heal == 0) return 0;
+  hp += (max_point*0.2);
+  count_heal--;
+  return count_heal;
+}
+
 // методы класса room
 room::room() {
   script = "";
