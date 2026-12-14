@@ -4,15 +4,20 @@
 #include <memory>
 #include <string>
 #include <vector>
-
 using namespace std;
+
+// Глобальные текстуры мне пока лень как то по другому это делать может переделаем переделаем когда будем показывать сметанке
+Texture2D texLeverBase = {0};
+Texture2D texLeverOff = {0};
+Texture2D texLeverOn = {0};
+Texture2D texSlime = {0};
+Texture2D texStoneGuard = {0};
 
 // НАСТРОЙКИ ИГРЫ
 const int SCREEN_WIDTH = 750;
 const int SCREEN_HEIGHT = 750;
 const int CELL_SIZE = 30;
 const int CELL_COUNT = 25;
-
 const Color BACKGROUND = {191, 171, 196, 255};
 const Color PANEL = {242, 237, 225, 255};
 const Color DARK = {45, 43, 48, 255};
@@ -38,7 +43,7 @@ bool PointInRect(Vector2 point, Rectangle rect) {
     return CheckCollisionPointRec(point, rect);
 }
 
-// Загружаем ASCII и основные русские символы, включая Ё и ё.
+// Загружаем ASCii
 Font LoadRussianFont(const char* fileName, int fontSize) {
     vector<int> codepoints;
     for (int c = 32; c <= 126; ++c) codepoints.push_back(c);
@@ -52,70 +57,99 @@ Font LoadRussianFont(const char* fileName, int fontSize) {
 struct Item {
     string name;
     string description;
+    Color iconColor = {120, 110, 100, 255};
+    string iconLabel = "?";
 };
 
 class Inventory {
 private:
     vector<Item> items;
     bool opened = false;
-    Rectangle button = {SCREEN_WIDTH - 175.0f, 18.0f, 150.0f, 42.0f};
+    Rectangle button = {535, 625, 190, 65};
     Rectangle closeButton = {SCREEN_WIDTH / 2.0f + 115.0f, 150.0f, 42.0f, 38.0f};
-
+    int clickedItem = -1;
 public:
     void addItem(const string& name, const string& description) {
-        items.push_back({name, description});
+        items.push_back({name, description,
+            Color{(unsigned char)GetRandomValue(70, 200),
+                  (unsigned char)GetRandomValue(70, 200),
+                  (unsigned char)GetRandomValue(70, 200), 255},
+            string(1, name.empty() ? '?' : name[0])});
     }
-
     bool isOpen() const { return opened; }
     void close() { opened = false; }
-
+    int itemCount() const { return (int)items.size(); }
+    const string& itemName(int i) const { return items[i].name; }
+    int takeUsedItem() {
+        int r = clickedItem;
+        clickedItem = -1;
+        return r;
+    }
+    void removeAt(int i) {
+        if (i >= 0 && i < (int)items.size()) items.erase(items.begin() + i);
+    }
+    void setButton(Rectangle r) { button = r; }
+    static Rectangle itemRect(int i) {
+        return {130, 215 + 94.0f * i, 490, 82};
+    }
     void update(bool allowToggle = true) {
         if (IsKeyPressed(KEY_I)) opened = !opened;
         if (!allowToggle) return;
-
         Vector2 mouse = GetMousePosition();
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             if (opened) {
-                if (PointInRect(mouse, closeButton)) opened = false;
+                if (PointInRect(mouse, closeButton)) {
+                    opened = false;
+                } else {
+                    for (int i = 0; i < (int)items.size(); ++i) {
+                        if (PointInRect(mouse, itemRect(i))) {
+                            clickedItem = i;
+                            break;
+                        }
+                    }
+                }
             } else if (PointInRect(mouse, button)) {
                 opened = true;
             }
         }
         if (opened && IsKeyPressed(KEY_ESCAPE)) opened = false;
     }
-
     void drawButton() const {
-        DrawRectangleRounded(button, 0.18f, 8, {68, 75, 92, 255});
-        DrawRectangleRoundedLines(button, 0.18f, 8, WHITE);
-        DrawCenteredTextRU("ПРЕДМЕТЫ [I]", button.x + button.width / 2, button.y + 11, 18, WHITE);
+        DrawRectangleRounded(button, 0.12f, 8, {68, 75, 92, 255});
+        DrawRectangleRoundedLines(button, 0.12f, 8, DARK);
+        DrawCenteredTextRU("ИНВЕНТАРЬ [I]", button.x + button.width / 2,
+            button.y + button.height / 2 - 11, 20, WHITE);
     }
-
     void drawOverlay() const {
         if (!opened) return;
-
         DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, {0, 0, 0, 155});
         Rectangle panel = {105, 135, 540, 480};
         DrawRectangleRounded(panel, 0.04f, 8, PANEL);
         DrawRectangleRoundedLines(panel, 0.04f, 8, DARK);
-        DrawCenteredTextRU("ИНВЕНТАРЬ", SCREEN_WIDTH / 2.0f, 160, 32, DARK);
-
+        DrawCenteredTextRU("ИНВЕНТАРЬ", SCREEN_WIDTH / 2.0f, 155, 30, DARK);
         DrawRectangleRounded(closeButton, 0.15f, 6, RED);
         DrawCenteredTextRU("X", closeButton.x + closeButton.width / 2, closeButton.y + 7, 22, WHITE);
-
         if (items.empty()) {
             DrawCenteredTextRU("Пока у вас нет предметов", SCREEN_WIDTH / 2.0f, 340, 23, DARK);
         } else {
-            float y = 225;
-            for (size_t i = 0; i < items.size(); ++i) {
-                DrawRectangleRounded({140, y, 470, 76}, 0.08f, 6, {225, 220, 207, 255});
-                DrawRectangleRoundedLines({140, y, 470, 76}, 0.08f, 6, {115, 108, 100, 255});
-                DrawTextRU(to_string(i + 1) + ". " + items[i].name, 160, y + 9, 21, DARK);
-                DrawTextRU(items[i].description, 160, y + 40, 16, DARKGRAY);
-                y += 88;
-                if (y > 555) break;
+            for (int i = 0; i < (int)items.size(); ++i) {
+                Rectangle card = itemRect(i);
+                if (card.y > 545) break;
+                bool hovered = PointInRect(GetMousePosition(), card);
+                DrawRectangleRounded(card, 0.08f, 6,
+                    hovered ? Color{210, 205, 190, 255} : Color{225, 220, 207, 255});
+                DrawRectangleRoundedLines(card, 0.08f, 6,
+                    hovered ? BLUE_ROOM : Color{115, 108, 100, 255});
+                Rectangle icon = {card.x + 12, card.y + 11, 60, 60};
+                DrawRectangleRounded(icon, 0.12f, 6, items[i].iconColor);
+                DrawRectangleRoundedLines(icon, 0.12f, 6, DARK);
+                DrawCenteredTextRU(items[i].iconLabel, icon.x + icon.width / 2, icon.y + 17, 26, WHITE);
+                DrawTextRU(to_string(i + 1) + ". " + items[i].name, card.x + 86, card.y + 10, 21, DARK);
+                DrawTextRU(items[i].description, card.x + 86, card.y + 45, 15, DARKGRAY);
             }
+            DrawCenteredTextRU("ЛКМ по предмету — использовать", SCREEN_WIDTH / 2.0f, 555, 15, DARKGRAY);
         }
-        DrawCenteredTextRU("Нажмите I или X, чтобы закрыть", SCREEN_WIDTH / 2.0f, 575, 16, DARKGRAY);
+        DrawCenteredTextRU("Нажмите I или X, чтобы закрыть", SCREEN_WIDTH / 2.0f, 580, 16, DARKGRAY);
     }
 };
 
@@ -123,7 +157,7 @@ public:
 class Room {
 public:
     virtual void update() = 0;
-    virtual void draw() = 0;
+    virtual void draw() const = 0;
     virtual bool isCompleted() const = 0;
     virtual bool isDefeated() const { return false; }
     virtual ~Room() = default;
@@ -137,13 +171,11 @@ public:
     float speed = 25.0f;
     bool isMoving = false;
     bool movingX = true;
-
     void moveTo(float x, float y) {
         target = {x, y};
         isMoving = true;
         movingX = true;
     }
-
     void update() {
         if (!isMoving) return;
         if (movingX) {
@@ -168,7 +200,6 @@ public:
             }
         }
     }
-
     void draw() const {
         float cx = (position.x + 0.5f) * CELL_SIZE;
         float cy = (position.y + 0.5f) * CELL_SIZE;
@@ -188,13 +219,31 @@ struct EquationData {
     string rewardDescription;
 };
 
-// Три варианта задач
 const vector<EquationData> puzzleVariants = {
-    {"2x + 5 = 13", 4, "ЗАЛ ДВОИЧНОГО КОДА", "Медальон единицы", "Старый медальон с выгравированной единицей."},
-    {"3x - 2 = 16", 6, "КОМНАТА ЧЕТЫРЁХ РЫЧАГОВ", "Синий двоичный кристалл", "Кристалл, внутри которого мерцают цифры."},
-    {"5x = 45", 9, "ЗАПЕЧАТАННЫЙ АРХИВ", "Руна восьмёрки", "Руна, найденная за решением последнего уравнения."}
+    {"", 0, "ЗАЛ ДВОИЧНОГО КОДА", "Медальон единицы", "Старый медальон с выгравированной единицей. Каждая вторая атака наносит +4 урона."},
+    {"", 0, "КОМНАТА ЧЕТЫРЁХ РЫЧАГОВ", "Синий двоичный кристалл", "Кристалл, внутри которого мерцают цифры. Защита держится два удара."},
+    {"", 0, "ЗАПЕЧАТАННЫЙ АРХИВ", "Корм для кота", "Пахнет рыбой. Кому-то это точно понравится."}
 };
 
+const vector<pair<string, int>> equationPool = {
+    {"x + 3 = 4", 1},
+    {"2x = 6", 3},
+    {"x + 6 = 14", 8},
+    {"2x + 5 = 13", 4},
+    {"3x = 12", 4},
+    {"2x - 2 = 8", 5},
+    {"x + 9 = 15", 6},
+    {"3x - 3 = 18", 7},
+    {"5x = 45", 9},
+    {"2x + 3 = 15", 6},
+    {"4x - 4 = 16", 5},
+    {"2x = 22", 11},
+    {"x - 2 = 10", 12},
+    {"3x + 1 = 13", 4},
+    {"x + 11 = 15", 4}
+};
+
+// РЫЧАГ 
 class Lever {
 public:
     Vector2 position;
@@ -202,9 +251,12 @@ public:
     bool state = false;
     Rectangle hitbox;
 
+    static constexpr float LEVER_W = 50.0f;
+    static constexpr float LEVER_H = 90.0f;
+
     Lever(Vector2 pos, int value) : position(pos), valueBit(value) {
         hitbox = {pos.x * (float)CELL_SIZE, pos.y * (float)CELL_SIZE,
-                  CELL_SIZE * 2.0f, CELL_SIZE * 2.0f};
+                  LEVER_W, LEVER_H};
     }
 
     void toggle() { state = !state; }
@@ -213,18 +265,40 @@ public:
     void draw() const {
         float x = position.x * CELL_SIZE;
         float y = position.y * CELL_SIZE;
-        DrawRectangle((int)x, (int)y, CELL_SIZE * 2, CELL_SIZE * 2, WHITE);
-        DrawRectangleLines((int)x, (int)y, CELL_SIZE * 2, CELL_SIZE * 2, BLACK);
-        float cx = x + CELL_SIZE;
-        float cy = y + CELL_SIZE;
-        if (state) {
-            DrawLine((int)cx, (int)cy, (int)(cx + 18), (int)(cy - 18), BLACK);
-            DrawCircle((int)(cx + 18), (int)(cy - 18), 6, RED);
+        float w = LEVER_W;
+        float h = LEVER_H;
+
+        if (texLeverBase.id != 0) {
+            DrawTexturePro(texLeverBase,
+                {0, 0, (float)texLeverBase.width, (float)texLeverBase.height},
+                {x, y, w, h},
+                {0, 0}, 0.0f, WHITE);
         } else {
-            DrawLine((int)cx, (int)cy, (int)(cx + 18), (int)(cy + 18), BLACK);
-            DrawCircle((int)(cx + 18), (int)(cy + 18), 6, BLACK);
+            DrawRectangle((int)x, (int)y, (int)w, (int)h, {180, 120, 80, 255});
+            DrawRectangleLines((int)x, (int)y, (int)w, (int)h, BLACK);
         }
-        DrawCenteredTextRU(to_string(valueBit), cx, y + CELL_SIZE * 2 + 5, 18, BLACK);
+
+        Texture2D& leverTex = state ? texLeverOn : texLeverOff;
+        if (leverTex.id != 0) {
+            float scale = (w * 0.85f) / leverTex.width;
+            float lw = leverTex.width * scale;
+            float lh = leverTex.height * scale;
+            float cx = x + w / 2.0f;
+            float cy = state ? (y + h * 0.28f) : (y + h * 0.72f);
+            DrawTexturePro(leverTex,
+                {0, 0, (float)leverTex.width, (float)leverTex.height},
+                {cx - lw / 2, cy - lh / 2, lw, lh},
+                {0, 0}, 0.0f, WHITE);
+        } else {
+            // Запасной вариант если текстура не загрузилась
+            float cx = x + w / 2.0f;
+            float cy = state ? (y + h * 0.28f) : (y + h * 0.72f);
+            DrawRectangle((int)(cx - 8), (int)(cy - 15), 16, 30, 
+                state ? Color{100, 150, 200, 255} : Color{150, 100, 80, 255});
+            DrawRectangleLines((int)(cx - 8), (int)(cy - 15), 16, 30, BLACK);
+        }
+
+        DrawCenteredTextRU(to_string(valueBit), x + w / 2, y + h + 5, 18, BLACK);
     }
 };
 
@@ -232,6 +306,7 @@ class PuzzleRoom : public Room {
 private:
     int variant;
     EquationData data;
+    int equationIndex = 0;
     Player player;
     vector<Lever> levers;
     Rectangle checkButton = {600, 300, 105, 60};
@@ -240,7 +315,8 @@ private:
     bool completed = false;
     int errors = 0;
     float failTimer = 0.0f;
-
+    string roomMessage;
+    float messageTimer = 0.0f;
     enum class PendingAction { NONE, TOGGLE_LEVER, CHECK_ANSWER, EXIT };
     PendingAction pending = PendingAction::NONE;
     int pendingLever = -1;
@@ -251,37 +327,48 @@ private:
         return sum;
     }
 
+    void pickNewEquation() {
+        int old = equationIndex;
+        do {
+            equationIndex = GetRandomValue(0, (int)equationPool.size() - 1);
+        } while ((int)equationPool.size() > 1 && equationIndex == old);
+        roomMessage = "Ошибки исчерпаны! Новая задача.";
+        messageTimer = 2.0f;
+    }
+
     void performPendingAction() {
         if (player.isMoving || pending == PendingAction::NONE) return;
-
         if (pending == PendingAction::TOGGLE_LEVER && pendingLever >= 0) {
             levers[pendingLever].toggle();
         } else if (pending == PendingAction::CHECK_ANSWER) {
-            if (currentValue() == data.answer) {
+            if (currentValue() == equationPool[equationIndex].second) {
                 doorOpen = true;
+                roomMessage = "Верно! Дверь открыта.";
+                messageTimer = 2.0f;
             } else {
                 ++errors;
                 failTimer = 0.65f;
                 if (errors >= 4) {
                     errors = 0;
                     for (Lever& lever : levers) lever.state = false;
+                    pickNewEquation();
                 }
             }
         } else if (pending == PendingAction::EXIT && doorOpen) {
             completed = true;
         }
-
         pending = PendingAction::NONE;
         pendingLever = -1;
     }
 
 public:
     explicit PuzzleRoom(int variantIndex) : variant(variantIndex % (int)puzzleVariants.size()),
-                                             data(puzzleVariants[variant]) {
+        data(puzzleVariants[variant]) {
         levers.emplace_back(Vector2{4, 10}, 1);
         levers.emplace_back(Vector2{8, 10}, 2);
         levers.emplace_back(Vector2{12, 10}, 4);
         levers.emplace_back(Vector2{16, 10}, 8);
+        equationIndex = GetRandomValue(0, (int)equationPool.size() - 1);
     }
 
     bool isCompleted() const override { return completed; }
@@ -290,11 +377,10 @@ public:
         if (completed) return;
         player.update();
         if (failTimer > 0) failTimer -= GetFrameTime();
+        if (messageTimer > 0) messageTimer -= GetFrameTime();
         performPendingAction();
-
         if (player.isMoving || pending != PendingAction::NONE) return;
         if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
-
         Vector2 mouse = GetMousePosition();
         for (int i = 0; i < (int)levers.size(); ++i) {
             if (PointInRect(mouse, levers[i].hitbox)) {
@@ -304,52 +390,43 @@ public:
                 return;
             }
         }
-
         if (PointInRect(mouse, checkButton)) {
             player.moveTo(20.0f, 11.0f);
             pending = PendingAction::CHECK_ANSWER;
             return;
         }
-
         if (doorOpen && PointInRect(mouse, exitDoor)) {
             player.moveTo(23.0f, 19.0f);
             pending = PendingAction::EXIT;
         }
     }
 
-    void draw() override {
+    void draw() const override {
         DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, {213, 205, 190, 255});
         DrawRectangleLinesEx({CELL_SIZE, CELL_SIZE, CELL_SIZE * 23.0f, CELL_SIZE * 23.0f}, 3, DARK);
         DrawRectangle(30, 540, 30, 60, DARKGRAY);
-
         DrawCenteredTextRU(data.title, SCREEN_WIDTH / 2.0f, 45, 27, DARK);
         DrawRectangle(150, 100, 450, 75, PANEL);
         DrawRectangleLines(150, 100, 450, 75, DARK);
-        DrawCenteredTextRU(data.text, SCREEN_WIDTH / 2.0f, 119, 32, DARK);
+        DrawCenteredTextRU(equationPool[equationIndex].first, SCREEN_WIDTH / 2.0f, 119, 32, DARK);
         DrawCenteredTextRU("Соберите ответ в двоичном виде", SCREEN_WIDTH / 2.0f, 185, 18, DARKGRAY);
-
         for (const Lever& lever : levers) lever.draw();
-
         DrawRectangleRec(checkButton, failTimer > 0 ? RED : (doorOpen ? GREEN : BLUE_ROOM));
         DrawRectangleLinesEx(checkButton, 2, DARK);
         DrawCenteredTextRU("ПРОВЕРИТЬ", checkButton.x + checkButton.width / 2, checkButton.y + 19, 17, WHITE);
-
         DrawRectangleRec(exitDoor, doorOpen ? GREEN : GRAY);
         DrawRectangleLinesEx(exitDoor, 2, DARK);
         DrawCenteredTextRU("ВЫХОД", exitDoor.x - 22, exitDoor.y - 25, 16, DARK);
-
         player.draw();
-
         DrawRectangle(20, 650, 710, 75, PANEL);
         DrawRectangleLines(20, 650, 710, 75, DARK);
         DrawTextRU("Текущее значение: " + to_string(currentValue()), 38, 663, 20, DARK);
         DrawTextRU("Ошибки: " + to_string(errors) + "/4", 38, 692, 17, errors >= 3 ? RED : DARK);
-        DrawTextRU(doorOpen ? "Дверь открыта! Нажмите на выход." : "Нажимайте на рычаги, затем проверьте ответ.",
-                   300, 677, 17, DARK);
-
-        if (completed) {
-            DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, {255, 255, 255, 210});
-            DrawCenteredTextRU("КОМНАТА ПРОЙДЕНА!", SCREEN_WIDTH / 2.0f, 330, 38, GREEN_ROOM);
+        if (messageTimer > 0) {
+            DrawCenteredTextRU(roomMessage, 330, 677, 15, GREEN_ROOM);
+        } else {
+            DrawCenteredTextRU(doorOpen ? "Дверь открыта! Нажмите на выход." : "Нажимайте на рычаги, затем проверьте ответ.",
+                330, 677, 15, DARK);
         }
     }
 };
@@ -362,12 +439,16 @@ struct EnemyData {
     int maxDamage;
     Color color;
     string description;
+    bool isUnique = false;
+    string specialHint;
 };
 
 const vector<EnemyData> enemyVariants = {
-    {"ЛЕСНОЙ СЛИЗЕНЬ", 55, 6, 12, {68, 145, 83, 255}, "Медленный, но упрямый противник."},
-    {"КАМЕННЫЙ СТРАЖ", 80, 8, 15, {112, 119, 132, 255}, "Крепкий страж древних руин."},
-    {"ТЕНЕВОЙ РЫЦАРЬ", 105, 10, 18, {91, 72, 125, 255}, "Опасный противник последнего этапа."}
+    {"ЛЕСНОЙ СЛИЗЕНЬ", 55, 6, 12, {68, 145, 83, 255}, "Медленный, но упрямый противник.", false, ""},
+    {"КАМЕННЫЙ СТРАЖ", 80, 8, 15, {112, 119, 132, 255}, "Крепкий страж древних руин.", false, ""},
+    {"ПОДОЗРИТЕЛЬНЫЙ КОТ", 120, 9, 16, {150, 120, 85, 255},
+     "Он знает что-то, чего не знаете вы.", true,
+     "Особая способность: ??? (заглушка — задумано: фаза 'кот наблюдает', уклонение, кража предмета)"}
 };
 
 class FightRoom : public Room {
@@ -379,9 +460,15 @@ private:
     bool completed = false;
     bool defeated = false;
     bool defending = false;
+    bool specialVictory = false;
     string message = "Противник появился!";
     Rectangle attackButton = {105, 625, 190, 65};
     Rectangle defendButton = {325, 625, 190, 65};
+    int turnCount = 0;
+    int attackCount = 0;
+    int defendCharges = 0;
+    bool medallionActive = false;
+    bool crystalActive = false;
 
     void drawHealthBar(float x, float y, int hp, int maxHP, float width) const {
         DrawRectangle((int)x, (int)y, (int)width, 22, DARKGRAY);
@@ -396,10 +483,16 @@ private:
     }
 
     void enemyTurn() {
+        ++turnCount;
+        if (enemy.isUnique && turnCount % 3 == 0) {
+            message = enemy.name + " просто смотрит на вас... (способность-заглушка)";
+            return;
+        }
         int damage = GetRandomValue(enemy.minDamage, enemy.maxDamage);
-        if (defending) {
+        if (defendCharges > 0) {
             damage = (damage + 1) / 2;
-            defending = false;
+            --defendCharges;
+            if (defendCharges <= 0) defending = false;
         }
         playerHP = max(0, playerHP - damage);
         message = enemy.name + " наносит " + to_string(damage) + " урона!";
@@ -410,10 +503,14 @@ private:
     }
 
     void attack() {
-        if (completed || defeated || (inventoryOpen)) return;
+        if (completed || defeated || inventoryOpen) return;
+        ++attackCount;
         int damage = GetRandomValue(13, 21);
+        bool medallionBonus = medallionActive && attackCount % 2 == 0;
+        if (medallionBonus) damage += 4;
         enemyHP = max(0, enemyHP - damage);
         message = "Вы нанесли " + to_string(damage) + " урона!";
+        if (medallionBonus) message += " (медальон +4)";
         if (enemyHP <= 0) {
             completed = true;
             message = "Победа! Противник повержен.";
@@ -425,7 +522,8 @@ private:
     void defend() {
         if (completed || defeated || inventoryOpen) return;
         defending = true;
-        message = "Вы приготовились к защите.";
+        defendCharges = crystalActive ? 2 : 1;
+        message = crystalActive ? "Вы приготовились к защите. (кристалл: 2 удара)" : "Вы приготовились к защите.";
         enemyTurn();
     }
 
@@ -435,18 +533,48 @@ private:
         completed = false;
         defeated = false;
         defending = false;
+        specialVictory = false;
+        turnCount = 0;
+        attackCount = 0;
+        defendCharges = 0;
         message = "Противник появился!";
     }
 
-    //ИНВЕНРАТЬ
     bool inventoryOpen = false;
 
 public:
     explicit FightRoom(int variant) : enemy(enemyVariants[variant % (int)enemyVariants.size()]), enemyHP(enemy.hp) {}
-
     bool isCompleted() const override { return completed; }
     bool isDefeated() const override { return defeated; }
+    bool isSpecialVictory() const { return specialVictory; }
     void setInventoryOpen(bool value) { inventoryOpen = value; }
+    void setMedallion(bool v) { medallionActive = v; }
+    void setCrystal(bool v) { crystalActive = v; }
+
+    bool useItem(const string& name) {
+        if (completed || defeated) return false;
+        if (name == "Медальон единицы") {
+            medallionActive = true;
+            message = "Медальон активирован: каждая вторая атака +4 урона.";
+            return true;
+        }
+        if (name == "Синий двоичный кристалл") {
+            crystalActive = true;
+            message = "Кристалл активирован: защита держится два удара.";
+            return true;
+        }
+        if (name == "Корм для кота") {
+            if (enemy.isUnique) {
+                specialVictory = true;
+                completed = true;
+                message = "Вы достали корм. Кот перестал подозревать... и теперь идёт с вами!";
+                return true;
+            }
+            message = "Здесь нет кота, которому можно дать корм.";
+            return false;
+        }
+        return false;
+    }
 
     void update() override {
         if (inventoryOpen) return;
@@ -455,10 +583,8 @@ public:
             return;
         }
         if (completed) return;
-
         if (IsKeyPressed(KEY_ONE)) attack();
         if (IsKeyPressed(KEY_TWO)) defend();
-
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             Vector2 mouse = GetMousePosition();
             if (PointInRect(mouse, attackButton)) attack();
@@ -466,49 +592,112 @@ public:
         }
     }
 
-    void draw() override {
+    void drawEnemy() const {
+        float ex = 535.0f;
+        float ey = 330.0f;
+
+        if (enemy.isUnique) {
+            // КОТ пока я попросил иишку нарисовать его фигурами потом сделаем картинками как и других
+            DrawEllipse(ex, ey + 10, 62, 52, enemy.color);
+            DrawCircle(ex, ey - 35, 42, enemy.color);
+            DrawTriangle({ex-35, ey-58}, {ex-20, ey-95}, {ex-7, ey-62}, enemy.color);
+            DrawTriangle({ex+35, ey-58}, {ex+20, ey-95}, {ex+7, ey-62}, enemy.color);
+            DrawTriangle({ex-29, ey-64}, {ex-20, ey-86}, {ex-11, ey-66}, PINK);
+            DrawTriangle({ex+29, ey-64}, {ex+20, ey-86}, {ex+11, ey-66}, PINK);
+            DrawRectangle(ex-27, ey-42, 16, 6, WHITE);
+            DrawRectangle(ex+11, ey-42, 16, 6, WHITE);
+            DrawCircle(ex-19, ey-39, 3, BLACK);
+            DrawCircle(ex+19, ey-39, 3, BLACK);
+            DrawTriangle({ex-4, ey-25}, {ex+4, ey-25}, {ex, ey-18}, PINK);
+            DrawLine(ex-30, ey-22, ex-60, ey-28, DARK);
+            DrawLine(ex-30, ey-16, ex-60, ey-12, DARK);
+            DrawLine(ex+30, ey-22, ex+60, ey-28, DARK);
+            DrawLine(ex+30, ey-16, ex+60, ey-12, DARK);
+            DrawLine(ex+60, ey+30, ex+105, ey-10, enemy.color);
+            DrawCircle(ex+105, ey-10, 7, enemy.color);
+            return;
+        }
+
+        // ВРАГИ размер 
+        const float TARGET_HEIGHT = 110.0f;
+
+        // ЛЕСНОЙ СЛИЗЕНЬ кароч я тестил гифки с ними там чутка нужно команды новые я их потом подредачу потому что по другому не как
+        if (enemy.name == "ЛЕСНОЙ СЛИЗЕНЬ" && texSlime.id != 0) {
+            float scale = TARGET_HEIGHT / texSlime.height;
+            float w = texSlime.width * scale;
+            float h = TARGET_HEIGHT;
+            DrawTexturePro(texSlime,
+                {0, 0, (float)texSlime.width, (float)texSlime.height},
+                {ex - w/2, ey - h/2, w, h},
+                {0, 0}, 0.0f, WHITE);
+            return;
+        }
+
+        // КАМЕННЫЙ СТРАЖ картинка
+        if (enemy.name == "КАМЕННЫЙ СТРАЖ" && texStoneGuard.id != 0) {
+            float scale = TARGET_HEIGHT / texStoneGuard.height;
+            float w = texStoneGuard.width * scale;
+            float h = TARGET_HEIGHT;
+            DrawTexturePro(texStoneGuard,
+                {0, 0, (float)texStoneGuard.width, (float)texStoneGuard.height},
+                {ex - w/2, ey - h/2, w, h},
+                {0, 0}, 0.0f, WHITE);
+            return;
+        }
+
+        // Запасной вариант 
+        DrawEllipse(ex, ey, 64, 55, enemy.color);
+        DrawCircle(ex - 25, ey - 20, 9, WHITE);
+        DrawCircle(ex + 25, ey - 20, 9, WHITE);
+        DrawCircle(ex - 25, ey - 20, 4, BLACK);
+        DrawCircle(ex + 25, ey - 20, 4, BLACK);
+    }
+
+    void draw() const override {
         DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, {222, 222, 205, 255});
         DrawRectangle(25, 55, 700, 535, {207, 220, 190, 255});
         DrawRectangleLinesEx({25, 55, 700, 535}, 3, DARK);
         DrawCenteredTextRU("БОЕВАЯ КОМНАТА", SCREEN_WIDTH / 2.0f, 18, 27, DARK);
-
         DrawRectangle(390, 105, 300, 105, PANEL);
         DrawRectangleLines(390, 105, 300, 105, DARK);
         DrawTextRU(enemy.name, 410, 120, 21, DARK);
         drawHealthBar(410, 158, enemyHP, enemy.hp, 255);
         DrawTextRU(enemy.description, 410, 185, 14, DARKGRAY);
-
-        // ПРОТИВНИКИ ПРОСТЫЕ
-        DrawEllipse(535, 330, enemy.hp > 90 ? 76 : 64, enemy.hp > 90 ? 67 : 55, enemy.color);
-        DrawCircle(510, 310, 9, WHITE);
-        DrawCircle(560, 310, 9, WHITE);
-        DrawCircle(510, 310, 4, BLACK);
-        DrawCircle(560, 310, 4, BLACK);
-        DrawLine(520, 355, 550, 355, DARK);
-
+        if (enemy.isUnique) {
+            DrawTextRU(enemy.specialHint, 410, 200, 12, RED);
+        }
+        drawEnemy();
         DrawRectangle(55, 390, 300, 130, PANEL);
         DrawRectangleLines(55, 390, 300, 130, DARK);
         DrawTextRU("ИГРОК", 78, 405, 23, DARK);
         drawHealthBar(78, 448, playerHP, maxPlayerHP, 250);
         DrawTextRU("Здоровье героя", 78, 480, 16, DARKGRAY);
-
+        float fx = 78;
+        if (medallionActive) {
+            DrawRectangleRounded({fx, 508, 130, 24}, 0.3f, 6, {180, 160, 90, 255});
+            DrawCenteredTextRU("МЕДАЛЬОН", fx + 65, 512, 13, WHITE);
+            fx += 140;
+        }
+        if (crystalActive) {
+            DrawRectangleRounded({fx, 508, 120, 24}, 0.3f, 6, {85, 125, 180, 255});
+            DrawCenteredTextRU("КРИСТАЛЛ", fx + 60, 512, 13, WHITE);
+        }
         DrawRectangle(35, 550, 680, 55, WHITE);
         DrawRectangleLines(35, 550, 680, 55, DARK);
         DrawCenteredTextRU(message, SCREEN_WIDTH / 2.0f, 566, 19, DARK);
-
         DrawRectangleRounded(attackButton, 0.12f, 8, (completed || defeated) ? GRAY : RED_ROOM);
         DrawRectangleRoundedLines(attackButton, 0.12f, 8, DARK);
         DrawCenteredTextRU("АТАКА [1]", attackButton.x + attackButton.width / 2, attackButton.y + 20, 22, WHITE);
-
         DrawRectangleRounded(defendButton, 0.12f, 8, (completed || defeated) ? GRAY : BLUE_ROOM);
         DrawRectangleRoundedLines(defendButton, 0.12f, 8, DARK);
         DrawCenteredTextRU("ЗАЩИТА [2]", defendButton.x + defendButton.width / 2, defendButton.y + 20, 22, WHITE);
-
         if (completed || defeated) {
             DrawRectangle(100, 245, 550, 145, {255, 255, 255, 225});
             DrawRectangleLinesEx({100, 245, 550, 145}, 3, DARK);
-            DrawCenteredTextRU(completed ? "ПОБЕДА!" : "ПОРАЖЕНИЕ!", 375, 270, 42, completed ? GREEN_ROOM : RED);
-            DrawCenteredTextRU(completed ? "Комната пройдена" : "Нажмите R, чтобы начать заново", 375, 330, 21, DARK);
+            DrawCenteredTextRU(defeated ? "ПОРАЖЕНИЕ!" : (specialVictory ? "КОТ С ВАМИ!" : "ПОБЕДА!"),
+                375, 270, 42, defeated ? RED : GREEN_ROOM);
+            DrawCenteredTextRU(defeated ? "Нажмите R, чтобы начать заново" : "Комната пройдена",
+                375, 330, 21, DARK);
         }
     }
 };
@@ -530,124 +719,113 @@ private:
     vector<MapNode> nodes;
     int currentNode = 0;
     int selectedNode = -1;
-
+    int hoverNode = -1;
 public:
     GameMap() {
-        // Заготовленный маршрут
         nodes = {
-            {0, {375, 105}, NodeType::START, 0, {1}, true},
-            {1, {375, 250}, NodeType::FIGHT, 0, {2, 3, 4}, false},
-            {2, {175, 430}, NodeType::PUZZLE, 1, {5}, false},
-            {3, {375, 430}, NodeType::FIGHT, 1, {5}, false},
-            {4, {575, 430}, NodeType::PUZZLE, 2, {5}, false},
-            {5, {375, 610}, NodeType::FIGHT, 2, {}, false}
+            {0, {375, 140}, NodeType::START, 0, {1}, true},
+            {1, {375, 280}, NodeType::FIGHT, 0, {2, 3, 4}, false},
+            {2, {170, 470}, NodeType::PUZZLE, 1, {5}, false},
+            {3, {375, 470}, NodeType::FIGHT, 1, {5}, false},
+            {4, {580, 470}, NodeType::PUZZLE, 2, {5}, false},
+            {5, {375, 630}, NodeType::FIGHT, 2, {}, false}
         };
     }
-
     int getCurrentNode() const { return currentNode; }
     int getSelectedNode() const { return selectedNode; }
-
     bool isAvailable(int id) const {
         const vector<int>& next = nodes[currentNode].next;
         return find(next.begin(), next.end(), id) != next.end() && !nodes[id].completed;
     }
-
     bool isFinalNode(int id) const { return id == 5; }
-
     void update() {
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            Vector2 mouse = GetMousePosition();
-            for (const MapNode& node : nodes) {
-                if (!isAvailable(node.id)) continue;
-                Rectangle hit = {node.position.x - 42, node.position.y - 42, 84, 84};
-                if (PointInRect(mouse, hit)) {
-                    selectedNode = node.id;
-                    return;
-                }
+        Vector2 mouse = GetMousePosition();
+        hoverNode = -1;
+        for (const MapNode& node : nodes) {
+            if (!isAvailable(node.id)) continue;
+            Rectangle hit = {node.position.x - 50, node.position.y - 50, 100, 100};
+            if (PointInRect(mouse, hit)) {
+                hoverNode = node.id;
+                break;
             }
         }
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverNode >= 0) {
+            selectedNode = hoverNode;
+        }
     }
-
     bool hasSelection() const { return selectedNode >= 0; }
-
     NodeType selectedType() const { return nodes[selectedNode].type; }
     int selectedVariant() const { return nodes[selectedNode].variant; }
-
     void enterSelected() {
         if (selectedNode < 0) return;
         currentNode = selectedNode;
         selectedNode = -1;
     }
-
     void completeCurrent() {
         nodes[currentNode].completed = true;
     }
-
     bool runFinished() const {
         return currentNode == 5 && nodes[5].completed;
     }
-
     void cancelSelection() { selectedNode = -1; }
-
     void draw() const {
         DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, {225, 219, 205, 255});
-        DrawCenteredTextRU("КАРТА ПУТЕШЕСТВИЯ", SCREEN_WIDTH / 2.0f, 25, 31, DARK);
-        DrawCenteredTextRU("Выберите одну из доступных соседних комнат", SCREEN_WIDTH / 2.0f, 65, 17, DARKGRAY);
-
-        // Линии маршрутов.
+        DrawCenteredTextRU("КАРТА ПУТЕШЕСТВИЯ", SCREEN_WIDTH / 2.0f, 18, 31, DARK);
+        DrawCenteredTextRU("Выберите одну из доступных соседних комнат", SCREEN_WIDTH / 2.0f, 58, 17, DARKGRAY);
         for (const MapNode& node : nodes) {
             for (int nextId : node.next) {
                 const MapNode& next = nodes[nextId];
-                DrawLineEx(node.position, next.position, 5, {130, 123, 111, 255});
+                DrawLineEx(node.position, next.position, 6, {130, 123, 111, 255});
             }
         }
-
         for (const MapNode& node : nodes) {
             bool available = isAvailable(node.id);
             bool current = node.id == currentNode;
+            bool hovered = node.id == hoverNode;
             Color color = {150, 145, 135, 255};
             if (node.type == NodeType::START) color = {105, 130, 155, 255};
             if (node.type == NodeType::FIGHT) color = RED_ROOM;
             if (node.type == NodeType::PUZZLE) color = BLUE_ROOM;
             if (node.completed) color = GREEN_ROOM;
             if (available) color = YELLOW;
-
-            float radius = current ? 38.0f : 31.0f;
+            float radius = current ? 38.0f : (hovered ? 36.0f : 31.0f);
             DrawCircleV(node.position, radius + 5, DARK);
             DrawCircleV(node.position, radius, color);
-            if (available) DrawCircleLines((int)node.position.x, (int)node.position.y, radius + 9, ORANGE);
-
+            if (available) {
+                DrawCircleLines((int)node.position.x, (int)node.position.y, radius + 9, ORANGE);
+                DrawCircleLines((int)node.position.x, (int)node.position.y, radius + 14,
+                    {255, 160, 0, 130});
+            }
+            if (hovered) DrawCircleLines((int)node.position.x, (int)node.position.y, radius + 5, WHITE);
             string label = "?";
             if (node.type == NodeType::START) label = "СТАРТ";
             else if (node.type == NodeType::FIGHT) label = "БОЙ";
             else label = "ЗАДАЧА";
-            DrawCenteredTextRU(label, node.position.x, node.position.y - 9, 16, (available || node.completed || current) ? DARK : WHITE);
+            DrawCenteredTextRU(label, node.position.x, node.position.y - 9, 16,
+                (available || node.completed || current) ? DARK : WHITE);
             if (node.completed) DrawCenteredTextRU("✓", node.position.x, node.position.y + 12, 16, WHITE);
         }
-
-        DrawRectangleRounded({65, 680, 620, 42}, 0.12f, 8, PANEL);
-        DrawCenteredTextRU("Пройденные комнаты отмечены зелёным. Доступные — жёлтым.", 375, 692, 16, DARK);
-
-        if (selectedNode >= 0) {
-            const MapNode& node = nodes[selectedNode];
-            DrawRectangle(125, 285, 500, 145, {255, 255, 255, 235});
-            DrawRectangleLinesEx({125, 285, 500, 145}, 3, DARK);
-            string typeText = node.type == NodeType::FIGHT ? "БОЕВАЯ КОМНАТА" : "КОМНАТА С ЗАДАЧЕЙ";
-            DrawCenteredTextRU(typeText, 375, 305, 27, DARK);
-            DrawCenteredTextRU("Нажмите ENTER, чтобы войти", 375, 355, 20, DARKGRAY);
-            DrawCenteredTextRU("ESC — отменить выбор", 375, 390, 16, DARKGRAY);
-        }
+        DrawRectangleRounded({40, 692, 430, 42}, 0.12f, 8, PANEL);
+        DrawRectangleRoundedLines({40, 692, 430, 42}, 0.12f, 8, DARK);
+        DrawCenteredTextRU("Пройденные — зелёные. Доступные — жёлтые.", 255, 704, 15, DARK);
     }
 };
 
 // ГЛАВНЫЙ ИГРОВОЙ ЦИКЛ
-enum class ScreenState { MENU, PUZZLE, MAP, FIGHT, VICTORY };
+enum class ScreenState { MENU, PUZZLE, MAP, FIGHT, VICTORY, CAT_FRIEND };
 
 int main() {
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Путешествие: задачи и сражения");
     SetTargetFPS(60);
-
     russianFont = LoadRussianFont("DejaVuSans.ttf", 32);
+
+    // ЗАГРУЗКА ТЕКСТУР
+    texLeverBase = LoadTexture("kartinki/richag.png");
+    texLeverOff = LoadTexture("kartinki/richag1.png");
+    texLeverOn = LoadTexture("kartinki/richag2.png");
+    texSlime = LoadTexture("kartinki/slime1.gif");
+    texStoneGuard = LoadTexture("kartinki/stoneguard.png");
+
     if (russianFont.texture.id == 0) {
         TraceLog(LOG_WARNING, "Не удалось загрузить DejaVuSans.ttf. Проверьте расположение файла.");
     }
@@ -662,6 +840,11 @@ int main() {
     unique_ptr<Room> currentRoom;
     GameMap gameMap;
     Inventory inventory;
+    Rectangle mapInventoryButton = {490, 692, 220, 42};
+    inventory.setButton(mapInventoryButton);
+
+    bool medallionUsed = false;
+    bool crystalUsed = false;
     bool initialPuzzleRewardGiven = false;
     bool currentMapPuzzleRewardGiven = false;
 
@@ -676,6 +859,16 @@ int main() {
         fadeAlpha = 0.0f;
     };
 
+    auto resetRun = [&]() {
+        currentRoom.reset();
+        gameMap = GameMap();
+        inventory = Inventory();
+        inventory.setButton(mapInventoryButton);
+        medallionUsed = false;
+        crystalUsed = false;
+        initialPuzzleRewardGiven = false;
+    };
+
     auto createSelectedMapRoom = [&]() {
         if (!gameMap.hasSelection()) return;
         NodeType type = gameMap.selectedType();
@@ -683,7 +876,11 @@ int main() {
         gameMap.enterSelected();
         currentMapPuzzleRewardGiven = false;
         if (type == NodeType::FIGHT) {
-            currentRoom = make_unique<FightRoom>(variant);
+            auto fight = make_unique<FightRoom>(variant);
+            fight->setMedallion(medallionUsed);
+            fight->setCrystal(crystalUsed);
+            currentRoom = move(fight);
+            inventory.setButton({535, 625, 190, 65});
             screen = ScreenState::FIGHT;
         } else if (type == NodeType::PUZZLE) {
             currentRoom = make_unique<PuzzleRoom>(variant);
@@ -716,33 +913,35 @@ int main() {
                     if (PointInRect(mouse, startButton)) {
                         currentRoom = make_unique<PuzzleRoom>(0);
                         initialPuzzleRewardGiven = false;
-                        beginTransition(ScreenState::PUZZLE);
+                        screen = ScreenState::PUZZLE;
                     } else if (PointInRect(mouse, exitButton)) {
                         break;
                     }
                 }
             } else if (screen == ScreenState::PUZZLE) {
-                currentRoom->update();
+                inventory.update();
+                if (!inventory.isOpen()) currentRoom->update();
                 if (currentRoom->isCompleted()) {
                     if (!initialPuzzleRewardGiven && !currentMapPuzzleRewardGiven) {
-                        // награды за задачи, отображение                                                                                       КАРОЧ Я ПЛАНИРУЮ МОЖЕТ ПРЕДМЕТЫ СДЕЛАТЬ ТУТ ЧИСТО ПРОТОТИП ТЕКСТОВЫЙ И КАРТИНКИ
                         inventory.addItem(puzzleVariants[0].rewardName, puzzleVariants[0].rewardDescription);
                         initialPuzzleRewardGiven = true;
                     } else if (!currentMapPuzzleRewardGiven) {
-                        // награды за задачи
                         int completedPuzzleVariant = 1;
                         if (gameMap.getCurrentNode() == 4) completedPuzzleVariant = 2;
                         inventory.addItem(puzzleVariants[completedPuzzleVariant].rewardName,
-                                          puzzleVariants[completedPuzzleVariant].rewardDescription);
+                            puzzleVariants[completedPuzzleVariant].rewardDescription);
                         currentMapPuzzleRewardGiven = true;
                     }
                     if (initialPuzzleRewardGiven && screen == ScreenState::PUZZLE && gameMap.getCurrentNode() == 0 && !gameMap.runFinished()) {
-                        // первое открытие карты
+                        inventory.setButton(mapInventoryButton);
                         beginTransition(ScreenState::MAP);
                     } else {
                         gameMap.completeCurrent();
                         if (gameMap.runFinished()) beginTransition(ScreenState::VICTORY);
-                        else beginTransition(ScreenState::MAP);
+                        else {
+                            inventory.setButton(mapInventoryButton);
+                            beginTransition(ScreenState::MAP);
+                        }
                     }
                 }
             } else if (screen == ScreenState::MAP) {
@@ -761,18 +960,36 @@ int main() {
                 inventory.update();
                 FightRoom* fight = dynamic_cast<FightRoom*>(currentRoom.get());
                 if (fight) fight->setInventoryOpen(inventory.isOpen());
+                int usedIdx = inventory.takeUsedItem();
+                if (fight && usedIdx >= 0 && usedIdx < inventory.itemCount()) {
+                    if (fight->useItem(inventory.itemName(usedIdx))) {
+                        string nm = inventory.itemName(usedIdx);
+                        if (nm == "Медальон единицы") medallionUsed = true;
+                        if (nm == "Синий двоичный кристалл") crystalUsed = true;
+                        inventory.removeAt(usedIdx);
+                    }
+                }
                 if (!inventory.isOpen()) currentRoom->update();
                 if (currentRoom->isCompleted()) {
-                    gameMap.completeCurrent();
-                    if (gameMap.runFinished()) beginTransition(ScreenState::VICTORY);
-                    else beginTransition(ScreenState::MAP);
+                    if (fight && fight->isSpecialVictory()) {
+                        beginTransition(ScreenState::CAT_FRIEND);
+                    } else {
+                        gameMap.completeCurrent();
+                        if (gameMap.runFinished()) beginTransition(ScreenState::VICTORY);
+                        else {
+                            inventory.setButton(mapInventoryButton);
+                            beginTransition(ScreenState::MAP);
+                        }
+                    }
                 }
             } else if (screen == ScreenState::VICTORY) {
                 if (IsKeyPressed(KEY_ENTER)) {
-                    currentRoom.reset();
-                    gameMap = GameMap();
-                    inventory = Inventory();
-                    initialPuzzleRewardGiven = false;
+                    resetRun();
+                    beginTransition(ScreenState::MENU);
+                }
+            } else if (screen == ScreenState::CAT_FRIEND) {
+                if (IsKeyPressed(KEY_ENTER)) {
+                    resetRun();
                     beginTransition(ScreenState::MENU);
                 }
             }
@@ -793,6 +1010,9 @@ int main() {
             DrawCenteredTextRU("ВЫЙТИ", SCREEN_WIDTH / 2.0f, exitButton.y + 20, 28, WHITE);
         } else if (screen == ScreenState::PUZZLE) {
             if (currentRoom) currentRoom->draw();
+            inventory.setButton({540, 662, 175, 52});
+            inventory.drawButton();
+            inventory.drawOverlay();
         } else if (screen == ScreenState::FIGHT) {
             if (currentRoom) currentRoom->draw();
             inventory.drawButton();
@@ -806,6 +1026,19 @@ int main() {
             DrawCenteredTextRU("ПУТЕШЕСТВИЕ ЗАВЕРШЕНО!", SCREEN_WIDTH / 2.0f, 260, 38, WHITE);
             DrawCenteredTextRU("Вы прошли все комнаты этого маршрута.", SCREEN_WIDTH / 2.0f, 330, 22, WHITE);
             DrawCenteredTextRU("Нажмите ENTER, чтобы вернуться в меню", SCREEN_WIDTH / 2.0f, 420, 19, {220, 220, 220, 255});
+        } else if (screen == ScreenState::CAT_FRIEND) {
+            DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, {58, 50, 62, 255});
+            DrawCenteredTextRU("КОТ ТЕПЕРЬ С ВАМИ", SCREEN_WIDTH / 2.0f, 240, 40, WHITE);
+            DrawCenteredTextRU("Вы отдали подозрительному коту корм.", SCREEN_WIDTH / 2.0f, 310, 22, {225, 220, 210, 255});
+            DrawCenteredTextRU("Он больше не подозревает. Он идёт с вами.", SCREEN_WIDTH / 2.0f, 345, 22, {225, 220, 210, 255});
+            DrawCircle(375, 490, 45, {150, 120, 85, 255});
+            DrawTriangle({340, 465}, {355, 425}, {370, 460}, {150, 120, 85, 255});
+            DrawTriangle({410, 465}, {395, 425}, {380, 460}, {150, 120, 85, 255});
+            DrawCircle(358, 485, 7, WHITE);
+            DrawCircle(392, 485, 7, WHITE);
+            DrawCircle(358, 485, 3, BLACK);
+            DrawCircle(392, 485, 3, BLACK);
+            DrawCenteredTextRU("Нажмите ENTER, чтобы вернуться в меню", SCREEN_WIDTH / 2.0f, 590, 19, {220, 220, 220, 255});
         }
 
         if (fading) {
@@ -817,6 +1050,12 @@ int main() {
 
     currentRoom.reset();
     if (russianFont.texture.id != 0) UnloadFont(russianFont);
+    // Выгрузка текстур
+    UnloadTexture(texLeverBase);
+    UnloadTexture(texLeverOff);
+    UnloadTexture(texLeverOn);
+    UnloadTexture(texSlime);
+    UnloadTexture(texStoneGuard);
     CloseWindow();
     return 0;
 }
