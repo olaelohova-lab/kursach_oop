@@ -448,7 +448,9 @@ const vector<EnemyData> enemyVariants = {
     {"КАМЕННЫЙ СТРАЖ", 80, 8, 15, {112, 119, 132, 255}, "Крепкий страж древних руин.", false, ""},
     {"ПОДОЗРИТЕЛЬНЫЙ КОТ", 120, 9, 16, {150, 120, 85, 255},
      "Он знает что-то, чего не знаете вы.", true,
-     "Особая способность: ??? (заглушка — задумано: фаза 'кот наблюдает', уклонение, кража предмета)"}
+     "Особая способность: ??? (заглушка — задумано: фаза 'кот наблюдает', уклонение, кража предмета)"},
+    {"ХРАНИТЕЛЬ ПОДЗЕМЕЛЬЯ", 180, 12, 20, {105, 75, 125, 255},
+     "Последний страж, охраняющий выход из подземелья.", false, ""}
 };
 
 class FightRoom : public Room {
@@ -702,14 +704,14 @@ public:
     }
 };
 
-// КАРТА ЗАБЕГА
-enum class NodeType { START, FIGHT, PUZZLE };
+// КАРТА ЗАБЕГА С ПРОЦЕДУРНОЙ ГЕНЕРАЦИЕЙ
+enum class NodeType { START, FIGHT, PUZZLE, BOSS };
 
 struct MapNode {
-    int id;
-    Vector2 position;
-    NodeType type;
-    int variant;
+    int id = -1;
+    Vector2 position = {0, 0};
+    NodeType type = NodeType::FIGHT;
+    int variant = 0;
     vector<int> next;
     bool completed = false;
 };
@@ -717,97 +719,324 @@ struct MapNode {
 class GameMap {
 private:
     vector<MapNode> nodes;
+    vector<vector<int>> layers;
+
     int currentNode = 0;
     int selectedNode = -1;
     int hoverNode = -1;
+    int bossNode = -1;
+    float nodeScale = 1.0f;
+
+    // Создаёт узел и добавляет его в нужный слой.
+    int createNode(NodeType type, int variant, int layer) {
+        int id = (int)nodes.size();
+
+        MapNode node;
+        node.id = id;
+        node.type = type;
+        node.variant = variant;
+        node.completed = (type == NodeType::START);
+        nodes.push_back(node);
+
+        layers[layer].push_back(id);
+        return id;
+    }
+
+    // Добавляет переход, не допуская повторения одной и той же связи.
+    void connect(int from, int to) {
+        if (from < 0 || to < 0 ||
+            from >= (int)nodes.size() || to >= (int)nodes.size()) {
+            return;
+        }
+
+        vector<int>& next = nodes[from].next;
+        if (find(next.begin(), next.end(), to) == next.end()) {
+            next.push_back(to);
+        }
+    }
+
+    NodeType randomRoomType() const {
+        // Задачи встречаются реже боевых комнат.
+        return GetRandomValue(1, 100) <= 35
+            ? NodeType::PUZZLE
+            : NodeType::FIGHT;
+    }
+
+    int randomVariant(NodeType type) const {
+        if (type == NodeType::PUZZLE) {
+            // Нулевой вариант уже используется в начальной комнате.
+            return GetRandomValue(1, (int)puzzleVariants.size() - 1);
+        }
+
+        // Для обычных боёв используются первые три типа противников.
+        return GetRandomValue(0, 2);
+    }
+
+    void generateConnections() {
+        // Связываем каждый слой со следующим.
+        // Сначала гарантируем хотя бы один выход из каждого узла текущего слоя.
+        // Затем гарантируем хотя бы один вход в каждый узел следующего слоя.
+        for (int layer = 0; layer < (int)layers.size() - 1; ++layer) {
+            const vector<int>& current = layers[layer];
+            const vector<int>& next = layers[layer + 1];
+
+            for (int from : current) {
+                int to = next[GetRandomValue(0, (int)next.size() - 1)];
+                connect(from, to);
+            }
+
+            for (int to : next) {
+                int from = current[GetRandomValue(0, (int)current.size() - 1)];
+                connect(from, to);
+            }
+
+            // Дополнительные случайные переходы создают развилки и схождения.
+            // Ограничение в три выхода не позволяет карте стать слишком плотной.
+            for (int from : current) {
+                for (int to : next) {
+                    if ((int)nodes[from].next.size() < 3 &&
+                        GetRandomValue(1, 100) <= 20) {
+                        connect(from, to);
+                    }
+                }
+            }
+        }
+    }
+
+    void calculatePositions() {
+        // Каждый слой занимает отдельную горизонтальную полосу.
+        // Благодаря этому комнаты разных уровней не могут накладываться
+        // друг на друга даже при большом количестве слоёв.
+        const float top = 125.0f;
+        const float bottom = 650.0f;
+        const float left = 105.0f;
+        const float right = 645.0f;
+
+        constexpr float maxVisualRadius = 45.0f; // радиус вместе с внешними кольцами
+        constexpr float minVerticalGap = 12.0f;
+
+        const int layerCount = (int)layers.size();
+        const float verticalSpacing = layerCount > 1
+            ? (bottom - top) / (float)(layerCount - 1)
+            : bottom - top;
+
+        // Полный диаметр узла с учётом внешнего кольца равен 90 * nodeScale.
+        // Подбираем масштаб так, чтобы между соседними уровнями оставался
+        // дополнительный зазор и окружности гарантированно не пересекались.
+        nodeScale = min(1.0f,
+            max(0.25f, (verticalSpacing - minVerticalGap) / (2.0f * maxVisualRadius)));
+
+        for (int layer = 0; layer < layerCount; ++layer) {
+            const vector<int>& layerNodes = layers[layer];
+
+            const float y = layerCount == 1
+                ? (top + bottom) / 2.0f
+                : top + verticalSpacing * layer;
+
+            const int count = (int)layerNodes.size();
+            for (int i = 0; i < count; ++i) {
+                // Комнаты одного уровня распределяются равномерно по ширине.
+                // При одной комнате она располагается по центру.
+                const float x = count == 1
+                    ? SCREEN_WIDTH / 2.0f
+                    : left + (right - left) * i / (float)(count - 1);
+
+                nodes[layerNodes[i]].position = {x, y};
+            }
+        }
+    }
+
+    void generate(int layerCount = 5) {
+        nodes.clear();
+        layers.clear();
+        currentNode = 0;
+        selectedNode = -1;
+        hoverNode = -1;
+        bossNode = -1;
+
+        // Минимум два слоя: начальный узел и босс.
+        if (layerCount < 2) layerCount = 2;
+
+        layers.resize(layerCount);
+
+        // Начальная математическая комната уже проходится до открытия карты.
+        // Поэтому на карте стартовый узел отображает точку входа в маршрут.
+        createNode(NodeType::START, 0, 0);
+
+        // Создаём промежуточные слои со случайным количеством комнат.
+        for (int layer = 1; layer < layerCount - 1; ++layer) {
+            int roomCount = GetRandomValue(1, 3);
+
+            for (int i = 0; i < roomCount; ++i) {
+                NodeType type = randomRoomType();
+                createNode(type, randomVariant(type), layer);
+            }
+        }
+
+        // Последний слой всегда содержит одну комнату с боссом.
+        bossNode = createNode(
+            NodeType::BOSS,
+            (int)enemyVariants.size() - 1,
+            layerCount - 1
+        );
+
+        generateConnections();
+        calculatePositions();
+    }
+
 public:
     GameMap() {
-        nodes = {
-            {0, {375, 140}, NodeType::START, 0, {1}, true},
-            {1, {375, 280}, NodeType::FIGHT, 0, {2, 3, 4}, false},
-            {2, {170, 470}, NodeType::PUZZLE, 1, {5}, false},
-            {3, {375, 470}, NodeType::FIGHT, 1, {5}, false},
-            {4, {580, 470}, NodeType::PUZZLE, 2, {5}, false},
-            {5, {375, 630}, NodeType::FIGHT, 2, {}, false}
-        };
+        generate(5);
     }
+
     int getCurrentNode() const { return currentNode; }
-    int getSelectedNode() const { return selectedNode; }
-    bool isAvailable(int id) const {
-        const vector<int>& next = nodes[currentNode].next;
-        return find(next.begin(), next.end(), id) != next.end() && !nodes[id].completed;
+
+    int getCurrentVariant() const {
+        if (currentNode < 0 || currentNode >= (int)nodes.size()) return 0;
+        return nodes[currentNode].variant;
     }
-    bool isFinalNode(int id) const { return id == 5; }
+
+    int getSelectedNode() const { return selectedNode; }
+
+    bool isAvailable(int id) const {
+        if (id < 0 || id >= (int)nodes.size()) return false;
+
+        const vector<int>& next = nodes[currentNode].next;
+        return find(next.begin(), next.end(), id) != next.end()
+            && !nodes[id].completed;
+    }
+
+    bool isFinalNode(int id) const {
+        return id >= 0 && id < (int)nodes.size()
+            && nodes[id].type == NodeType::BOSS;
+    }
+
     void update() {
         Vector2 mouse = GetMousePosition();
         hoverNode = -1;
+
         for (const MapNode& node : nodes) {
             if (!isAvailable(node.id)) continue;
-            Rectangle hit = {node.position.x - 50, node.position.y - 50, 100, 100};
+
+            float hitSize = 88.0f * nodeScale;
+            Rectangle hit = {
+                node.position.x - hitSize / 2.0f,
+                node.position.y - hitSize / 2.0f,
+                hitSize,
+                hitSize
+            };
+
             if (PointInRect(mouse, hit)) {
                 hoverNode = node.id;
                 break;
             }
         }
+
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverNode >= 0) {
             selectedNode = hoverNode;
         }
     }
+
     bool hasSelection() const { return selectedNode >= 0; }
-    NodeType selectedType() const { return nodes[selectedNode].type; }
-    int selectedVariant() const { return nodes[selectedNode].variant; }
+
+    NodeType selectedType() const {
+        return nodes[selectedNode].type;
+    }
+
+    int selectedVariant() const {
+        return nodes[selectedNode].variant;
+    }
+
     void enterSelected() {
-        if (selectedNode < 0) return;
+        if (selectedNode < 0 || !isAvailable(selectedNode)) return;
+
         currentNode = selectedNode;
         selectedNode = -1;
     }
+
     void completeCurrent() {
-        nodes[currentNode].completed = true;
+        if (currentNode >= 0 && currentNode < (int)nodes.size()) {
+            nodes[currentNode].completed = true;
+        }
     }
+
     bool runFinished() const {
-        return currentNode == 5 && nodes[5].completed;
+        return currentNode == bossNode
+            && bossNode >= 0
+            && nodes[bossNode].completed;
     }
-    void cancelSelection() { selectedNode = -1; }
+
+    void cancelSelection() {
+        selectedNode = -1;
+    }
+
     void draw() const {
         DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, {225, 219, 205, 255});
         DrawCenteredTextRU("КАРТА ПУТЕШЕСТВИЯ", SCREEN_WIDTH / 2.0f, 18, 31, DARK);
-        DrawCenteredTextRU("Выберите одну из доступных соседних комнат", SCREEN_WIDTH / 2.0f, 58, 17, DARKGRAY);
+        DrawCenteredTextRU("Выберите одну из доступных соседних комнат",
+            SCREEN_WIDTH / 2.0f, 58, 17, DARKGRAY);
+
+        // Сначала рисуем переходы, чтобы узлы находились поверх линий.
         for (const MapNode& node : nodes) {
             for (int nextId : node.next) {
                 const MapNode& next = nodes[nextId];
-                DrawLineEx(node.position, next.position, 6, {130, 123, 111, 255});
+                DrawLineEx(node.position, next.position, 6,
+                    {130, 123, 111, 255});
             }
         }
+
         for (const MapNode& node : nodes) {
             bool available = isAvailable(node.id);
             bool current = node.id == currentNode;
             bool hovered = node.id == hoverNode;
+
             Color color = {150, 145, 135, 255};
+
             if (node.type == NodeType::START) color = {105, 130, 155, 255};
-            if (node.type == NodeType::FIGHT) color = RED_ROOM;
-            if (node.type == NodeType::PUZZLE) color = BLUE_ROOM;
+            else if (node.type == NodeType::FIGHT) color = RED_ROOM;
+            else if (node.type == NodeType::PUZZLE) color = BLUE_ROOM;
+            else if (node.type == NodeType::BOSS) color = {115, 65, 125, 255};
+
             if (node.completed) color = GREEN_ROOM;
             if (available) color = YELLOW;
-            float radius = current ? 38.0f : (hovered ? 36.0f : 31.0f);
-            DrawCircleV(node.position, radius + 5, DARK);
+
+            float radius = (current ? 38.0f : (hovered ? 36.0f : 31.0f)) * nodeScale;
+
+            DrawCircleV(node.position, (radius + 5.0f * nodeScale), DARK);
             DrawCircleV(node.position, radius, color);
+
             if (available) {
-                DrawCircleLines((int)node.position.x, (int)node.position.y, radius + 9, ORANGE);
-                DrawCircleLines((int)node.position.x, (int)node.position.y, radius + 14,
-                    {255, 160, 0, 130});
+                DrawCircleLines((int)node.position.x, (int)node.position.y,
+                    radius + 9.0f * nodeScale, ORANGE);
+                DrawCircleLines((int)node.position.x, (int)node.position.y,
+                    radius + 14.0f * nodeScale, {255, 160, 0, 130});
             }
-            if (hovered) DrawCircleLines((int)node.position.x, (int)node.position.y, radius + 5, WHITE);
+
+            if (hovered) {
+                DrawCircleLines((int)node.position.x, (int)node.position.y,
+                    radius + 5.0f * nodeScale, WHITE);
+            }
+
             string label = "?";
             if (node.type == NodeType::START) label = "СТАРТ";
             else if (node.type == NodeType::FIGHT) label = "БОЙ";
-            else label = "ЗАДАЧА";
-            DrawCenteredTextRU(label, node.position.x, node.position.y - 9, 16,
+            else if (node.type == NodeType::PUZZLE) label = "ЗАДАЧА";
+            else if (node.type == NodeType::BOSS) label = "БОСС";
+
+            DrawCenteredTextRU(label, node.position.x,
+                node.position.y - 9, 15,
                 (available || node.completed || current) ? DARK : WHITE);
-            if (node.completed) DrawCenteredTextRU("✓", node.position.x, node.position.y + 12, 16, WHITE);
+
+            if (node.completed) {
+                DrawCenteredTextRU("✓", node.position.x,
+                    node.position.y + 12, 16, WHITE);
+            }
         }
+
         DrawRectangleRounded({40, 692, 430, 42}, 0.12f, 8, PANEL);
         DrawRectangleRoundedLines({40, 692, 430, 42}, 0.12f, 8, DARK);
-        DrawCenteredTextRU("Пройденные — зелёные. Доступные — жёлтые.", 255, 704, 15, DARK);
+        DrawCenteredTextRU("Пройденные — зелёные. Доступные — жёлтые.",
+            255, 704, 15, DARK);
     }
 };
 
@@ -875,7 +1104,7 @@ int main() {
         int variant = gameMap.selectedVariant();
         gameMap.enterSelected();
         currentMapPuzzleRewardGiven = false;
-        if (type == NodeType::FIGHT) {
+        if (type == NodeType::FIGHT || type == NodeType::BOSS) {
             auto fight = make_unique<FightRoom>(variant);
             fight->setMedallion(medallionUsed);
             fight->setCrystal(crystalUsed);
@@ -926,8 +1155,11 @@ int main() {
                         inventory.addItem(puzzleVariants[0].rewardName, puzzleVariants[0].rewardDescription);
                         initialPuzzleRewardGiven = true;
                     } else if (!currentMapPuzzleRewardGiven) {
-                        int completedPuzzleVariant = 1;
-                        if (gameMap.getCurrentNode() == 4) completedPuzzleVariant = 2;
+                        int completedPuzzleVariant = gameMap.getCurrentVariant();
+                        if (completedPuzzleVariant < 1 ||
+                            completedPuzzleVariant >= (int)puzzleVariants.size()) {
+                            completedPuzzleVariant = 1;
+                        }
                         inventory.addItem(puzzleVariants[completedPuzzleVariant].rewardName,
                             puzzleVariants[completedPuzzleVariant].rewardDescription);
                         currentMapPuzzleRewardGiven = true;
