@@ -12,6 +12,11 @@ Texture2D texLeverOff = {0};
 Texture2D texLeverOn = {0};
 Texture2D texSlime = {0};
 Texture2D texStoneGuard = {0};
+Image slimeAnimation = {0};
+int slimeFrameCount = 0;
+int slimeCurrentFrame = 0;
+float slimeFrameTimer = 0.0f;
+const float SLIME_FRAME_DURATION = 0.10f;
 
 // НАСТРОЙКИ ИГРЫ
 const int SCREEN_WIDTH = 750;
@@ -61,7 +66,7 @@ struct Item {
     string iconLabel = "?";
 };
 
-class Inventory {
+class Inventory {                       //КЛАСС 1
 private:
     vector<Item> items;
     bool opened = false;
@@ -70,6 +75,7 @@ private:
     int clickedItem = -1;
 public:
     void addItem(const string& name, const string& description) {
+        for (const Item& item : items) if (item.name == name) return;
         items.push_back({name, description,
             Color{(unsigned char)GetRandomValue(70, 200),
                   (unsigned char)GetRandomValue(70, 200),
@@ -154,7 +160,7 @@ public:
 };
 
 // ОБЩИЙ КЛАСС КОМНАТ
-class Room {
+class Room {                    //КЛАСС 2, УРОВЕНЬ НАСЛЕДОВАНИЯ 1
 public:
     virtual void update() = 0;
     virtual void draw() const = 0;
@@ -164,7 +170,7 @@ public:
 };
 
 // ИГРОК ДЛЯ КОМНАТ С ЗАДАЧАМИ
-class Player {
+class Player {                      //КЛАСС 3
 public:
     Vector2 position = {2, 19};
     Vector2 target = {2, 19};
@@ -220,9 +226,13 @@ struct EquationData {
 };
 
 const vector<EquationData> puzzleVariants = {
-    {"", 0, "ЗАЛ ДВОИЧНОГО КОДА", "Медальон единицы", "Старый медальон с выгравированной единицей. Каждая вторая атака наносит +4 урона."},
-    {"", 0, "КОМНАТА ЧЕТЫРЁХ РЫЧАГОВ", "Синий двоичный кристалл", "Кристалл, внутри которого мерцают цифры. Защита держится два удара."},
-    {"", 0, "ЗАПЕЧАТАННЫЙ АРХИВ", "Корм для кота", "Пахнет рыбой. Кому-то это точно понравится."}
+    {"", 0, "ЗАЛ ДВОИЧНОГО КОДА", "Медальон единицы", "Старый медальон с единицей. Каждая вторая атака наносит +4 урона."},
+    {"", 0, "КОМНАТА ЧЕТЫРЁХ РЫЧАГОВ", "Синий двоичный кристалл", "Кристалл с цифрами. Следующая защита действует на два удара."},
+    {"", 0, "ЗАПЕЧАТАННЫЙ АРХИВ", "Корм для кота", "Особая рыбная порция. Позволяет пройти бой с подозрительным котом."},
+    {"", 0, "ХРАНИЛИЩЕ НУЛЕЙ", "Амулет нулевого бита", "Одноразовый амулет. В бою восстанавливает 30 единиц здоровья."},
+    {"", 0, "РУННЫЙ ТЕРМИНАЛ", "Руна восьмёрки", "Руна 1000₂. Следующая атака получает +8 урона."},
+    {"", 0, "БИТВА ЗА РЕГИСТР", "Бинарный накопитель", "Накопитель 1010₂. Увеличивает силу следующей атаки на 5."},
+    {"", 0, "СЕКРЕТНЫЙ СЕКТОР", "Печать старшего бита", "Печать 10000₂. Позволяет полностью погасить следующий удар врага."}
 };
 
 const vector<pair<string, int>> equationPool = {
@@ -240,11 +250,14 @@ const vector<pair<string, int>> equationPool = {
     {"2x = 22", 11},
     {"x - 2 = 10", 12},
     {"3x + 1 = 13", 4},
-    {"x + 11 = 15", 4}
+    {"x + 11 = 15", 4},
+    {"2x + 8 = 24", 8}, {"4x = 28", 7}, {"3x + 6 = 21", 5},
+    {"5x - 5 = 20", 5}, {"2x - 6 = 10", 8}, {"x / 2 = 6", 12},
+    {"4x + 4 = 20", 4}
 };
 
 // РЫЧАГ 
-class Lever {
+class Lever {                       //КЛАСС 4
 public:
     Vector2 position;
     int valueBit;
@@ -302,7 +315,7 @@ public:
     }
 };
 
-class PuzzleRoom : public Room {
+class PuzzleRoom : public Room {                //КЛАСС 5 УРОВЕНЬ НАСЛЕДОВАНИЯ 2
 private:
     int variant;
     EquationData data;
@@ -432,7 +445,7 @@ public:
 };
 
 // ТРИ ВАРИАНТА БОЕВЫХ КОМНАТ
-struct EnemyData {
+struct EnemyData {                  //КЛАСС может быть 9 структура данных считаем иль не ?
     string name;
     int hp;
     int minDamage;
@@ -444,16 +457,18 @@ struct EnemyData {
 };
 
 const vector<EnemyData> enemyVariants = {
-    {"ЛЕСНОЙ СЛИЗЕНЬ", 55, 6, 12, {68, 145, 83, 255}, "Медленный, но упрямый противник.", false, ""},
-    {"КАМЕННЫЙ СТРАЖ", 80, 8, 15, {112, 119, 132, 255}, "Крепкий страж древних руин.", false, ""},
-    {"ПОДОЗРИТЕЛЬНЫЙ КОТ", 120, 9, 16, {150, 120, 85, 255},
-     "Он знает что-то, чего не знаете вы.", true,
-     "Особая способность: ??? (заглушка — задумано: фаза 'кот наблюдает', уклонение, кража предмета)"},
-    {"ХРАНИТЕЛЬ ПОДЗЕМЕЛЬЯ", 180, 12, 20, {105, 75, 125, 255},
-     "Последний страж, охраняющий выход из подземелья.", false, ""}
+    {"ЛЕСНОЙ СЛИЗЕНЬ", 42, 4, 8, {68, 145, 83, 255}, "Медленный, но упрямый противник.", false, ""},
+    {"КАМЕННЫЙ СТРАЖ", 58, 5, 10, {112, 119, 132, 255}, "Крепкий страж древних руин.", false, ""},
+    {"ПОДОЗРИТЕЛЬНЫЙ КОТ", 85, 6, 10, {150, 120, 85, 255}, "Он знает что-то, чего не знаете вы.", true, "Особая способность: корм позволяет пройти бой."},
+    {"СКЕЛЕТ-БИТ", 48, 5, 9, {185, 185, 175, 255}, "Скелет из старых двоичных костей.", false, ""},
+    {"ЛЕТУЧАЯ МЫШЬ XOR", 38, 4, 9, {100, 80, 145, 255}, "Путает значения битов.", false, ""},
+    {"ПАУК НУЛЕВОГО ДНЯ", 52, 5, 9, {80, 75, 65, 255}, "Плетёт паутину из потерянных нулей.", false, ""},
+    {"ПРИЗРАК РЕГИСТРА", 62, 5, 11, {145, 155, 190, 255}, "Застрял между двумя состояниями.", false, ""},
+    {"ГОЛЕМ 1111", 72, 6, 11, {110, 125, 115, 255}, "Голем из четырёх единиц.", false, ""},
+    {"ФИНАЛЬНЫЙ ХРАНИТЕЛЬ", 125, 7, 12, {105, 75, 125, 255}, "Последний страж, охраняющий выход.", false, ""}
 };
 
-class FightRoom : public Room {
+class FightRoom : public Room {                 //КЛАСС 6 УРОВЕНЬ НАСЛЕДОВАНИЯ 2
 private:
     EnemyData enemy;
     int playerHP = 100;
@@ -471,6 +486,9 @@ private:
     int defendCharges = 0;
     bool medallionActive = false;
     bool crystalActive = false;
+    bool runeBonus = false;
+    bool accumulatorBonus = false;
+    bool sealActive = false;
 
     void drawHealthBar(float x, float y, int hp, int maxHP, float width) const {
         DrawRectangle((int)x, (int)y, (int)width, 22, DARKGRAY);
@@ -491,13 +509,18 @@ private:
             return;
         }
         int damage = GetRandomValue(enemy.minDamage, enemy.maxDamage);
+        if (sealActive) {
+            damage = 0;
+            sealActive = false;
+            message = "Печать старшего бита поглотила удар!";
+        }
         if (defendCharges > 0) {
             damage = (damage + 1) / 2;
             --defendCharges;
             if (defendCharges <= 0) defending = false;
         }
         playerHP = max(0, playerHP - damage);
-        message = enemy.name + " наносит " + to_string(damage) + " урона!";
+        if (damage > 0) message = enemy.name + " наносит " + to_string(damage) + " урона!";
         if (playerHP <= 0) {
             defeated = true;
             message = "Вы проиграли. Нажмите R, чтобы повторить бой.";
@@ -507,9 +530,11 @@ private:
     void attack() {
         if (completed || defeated || inventoryOpen) return;
         ++attackCount;
-        int damage = GetRandomValue(13, 21);
+        int damage = GetRandomValue(15, 22);
         bool medallionBonus = medallionActive && attackCount % 2 == 0;
         if (medallionBonus) damage += 4;
+        if (runeBonus) { damage += 8; runeBonus = false; }
+        if (accumulatorBonus) { damage += 5; accumulatorBonus = false; }
         enemyHP = max(0, enemyHP - damage);
         message = "Вы нанесли " + to_string(damage) + " урона!";
         if (medallionBonus) message += " (медальон +4)";
@@ -536,6 +561,9 @@ private:
         defeated = false;
         defending = false;
         specialVictory = false;
+        runeBonus = false;
+        accumulatorBonus = false;
+        sealActive = false;
         turnCount = 0;
         attackCount = 0;
         defendCharges = 0;
@@ -574,6 +602,26 @@ public:
             }
             message = "Здесь нет кота, которому можно дать корм.";
             return false;
+        }
+        if (name == "Амулет нулевого бита") {
+            playerHP = min(maxPlayerHP, playerHP + 30);
+            message = "Амулет восстановил 30 здоровья.";
+            return true;
+        }
+        if (name == "Руна восьмёрки") {
+            runeBonus = true;
+            message = "Руна активирована: следующая атака получит +8 урона.";
+            return true;
+        }
+        if (name == "Бинарный накопитель") {
+            accumulatorBonus = true;
+            message = "Накопитель активирован: следующая атака получит +5 урона.";
+            return true;
+        }
+        if (name == "Печать старшего бита") {
+            sealActive = true;
+            message = "Печать активирована: следующий удар врага будет отменён.";
+            return true;
         }
         return false;
     }
@@ -647,12 +695,8 @@ public:
             return;
         }
 
-        // Запасной вариант 
-        DrawEllipse(ex, ey, 64, 55, enemy.color);
-        DrawCircle(ex - 25, ey - 20, 9, WHITE);
-        DrawCircle(ex + 25, ey - 20, 9, WHITE);
-        DrawCircle(ex - 25, ey - 20, 4, BLACK);
-        DrawCircle(ex + 25, ey - 20, 4, BLACK);
+        // Временная заглушка для новых врагов: позже здесь будут спрайты.
+        DrawCircle((int)ex, (int)ey, 12, BLACK);
     }
 
     void draw() const override {
@@ -705,9 +749,16 @@ public:
 };
 
 // КАРТА ЗАБЕГА С ПРОЦЕДУРНОЙ ГЕНЕРАЦИЕЙ
+
+
+// третий уровень наследования: 1Room  2FightRoom  3BossFightRoom
+class BossFightRoom : public FightRoom {                                //КЛАСС 8, УРОВЕНЬ НАСЛЕДОВАНИЯ 3
+public:
+    explicit BossFightRoom(int variant) : FightRoom(variant) {}
+};
 enum class NodeType { START, FIGHT, PUZZLE, BOSS };
 
-struct MapNode {
+struct MapNode {                                                         //КЛАСС может быть 10 тоже структура данных
     int id = -1;
     Vector2 position = {0, 0};
     NodeType type = NodeType::FIGHT;
@@ -716,7 +767,7 @@ struct MapNode {
     bool completed = false;
 };
 
-class GameMap {
+class GameMap {                                              //КЛАСС 7
 private:
     vector<MapNode> nodes;
     vector<vector<int>> layers;
@@ -727,7 +778,7 @@ private:
     int bossNode = -1;
     float nodeScale = 1.0f;
 
-    // Создаёт узел и добавляет его в нужный слой.
+    // создаем вершину и добавлет ее в нужный слой
     int createNode(NodeType type, int variant, int layer) {
         int id = (int)nodes.size();
 
@@ -742,7 +793,7 @@ private:
         return id;
     }
 
-    // Добавляет переход, не допуская повторения одной и той же связи.
+    // добовляем ребро не повторяя одну и ту же связб
     void connect(int from, int to) {
         if (from < 0 || to < 0 ||
             from >= (int)nodes.size() || to >= (int)nodes.size()) {
@@ -756,26 +807,19 @@ private:
     }
 
     NodeType randomRoomType() const {
-        // Задачи встречаются реже боевых комнат.
-        return GetRandomValue(1, 100) <= 35
-            ? NodeType::PUZZLE
-            : NodeType::FIGHT;
+        return GetRandomValue(0, 1) == 0 ? NodeType::PUZZLE : NodeType::FIGHT;
     }
 
     int randomVariant(NodeType type) const {
-        if (type == NodeType::PUZZLE) {
-            // Нулевой вариант уже используется в начальной комнате.
+        if (type == NodeType::PUZZLE)
             return GetRandomValue(1, (int)puzzleVariants.size() - 1);
-        }
-
-        // Для обычных боёв используются первые три типа противников.
-        return GetRandomValue(0, 2);
+        const int ordinaryEnemies[] = {0, 1, 3, 4, 5, 6, 7};
+        return ordinaryEnemies[GetRandomValue(0, 6)];
     }
 
     void generateConnections() {
-        // Связываем каждый слой со следующим.
-        // Сначала гарантируем хотя бы один выход из каждого узла текущего слоя.
-        // Затем гарантируем хотя бы один вход в каждый узел следующего слоя.
+        // кароч каждый слой со следущем сначала хотябы один выход из каждой вершины текущего слоя
+        // затем хотя бы один вход в каждую вершину след слоя
         for (int layer = 0; layer < (int)layers.size() - 1; ++layer) {
             const vector<int>& current = layers[layer];
             const vector<int>& next = layers[layer + 1];
@@ -790,8 +834,8 @@ private:
                 connect(from, to);
             }
 
-            // Дополнительные случайные переходы создают развилки и схождения.
-            // Ограничение в три выхода не позволяет карте стать слишком плотной.
+            // дополнительные случайное ребро для развилок и схождений
+            // и ограничение (в 3 пути)что бы она в кашу не превратилась
             for (int from : current) {
                 for (int to : next) {
                     if ((int)nodes[from].next.size() < 3 &&
@@ -804,15 +848,13 @@ private:
     }
 
     void calculatePositions() {
-        // Каждый слой занимает отдельную горизонтальную полосу.
-        // Благодаря этому комнаты разных уровней не могут накладываться
-        // друг на друга даже при большом количестве слоёв.
+        // каждый слой занимает горизонталь  поэтому они не наложатся друг на друга
         const float top = 125.0f;
         const float bottom = 650.0f;
         const float left = 105.0f;
         const float right = 645.0f;
 
-        constexpr float maxVisualRadius = 45.0f; // радиус вместе с внешними кольцами
+        constexpr float maxVisualRadius = 45.0f; 
         constexpr float minVerticalGap = 12.0f;
 
         const int layerCount = (int)layers.size();
@@ -820,9 +862,6 @@ private:
             ? (bottom - top) / (float)(layerCount - 1)
             : bottom - top;
 
-        // Полный диаметр узла с учётом внешнего кольца равен 90 * nodeScale.
-        // Подбираем масштаб так, чтобы между соседними уровнями оставался
-        // дополнительный зазор и окружности гарантированно не пересекались.
         nodeScale = min(1.0f,
             max(0.25f, (verticalSpacing - minVerticalGap) / (2.0f * maxVisualRadius)));
 
@@ -835,8 +874,7 @@ private:
 
             const int count = (int)layerNodes.size();
             for (int i = 0; i < count; ++i) {
-                // Комнаты одного уровня распределяются равномерно по ширине.
-                // При одной комнате она располагается по центру.
+                // комнаты одного уровня распределяются равномерно по ширине
                 const float x = count == 1
                     ? SCREEN_WIDTH / 2.0f
                     : left + (right - left) * i / (float)(count - 1);
@@ -854,31 +892,30 @@ private:
         hoverNode = -1;
         bossNode = -1;
 
-        // Минимум два слоя: начальный узел и босс.
+        // минимум два слоя начальный узел и босс.
         if (layerCount < 2) layerCount = 2;
 
         layers.resize(layerCount);
 
-        // Начальная математическая комната уже проходится до открытия карты.
-        // Поэтому на карте стартовый узел отображает точку входа в маршрут.
+        //начальная задачка запущена до открытия карты поэтому она стартовая вершина
         createNode(NodeType::START, 0, 0);
 
-        // Создаём промежуточные слои со случайным количеством комнат.
+        // две вершины на слой задачка и бой
+        // после первой задачка всегда корм, а на 2 слое кот есть, так что можно закончить так быстро
         for (int layer = 1; layer < layerCount - 1; ++layer) {
-            int roomCount = GetRandomValue(1, 3);
-
-            for (int i = 0; i < roomCount; ++i) {
-                NodeType type = randomRoomType();
-                createNode(type, randomVariant(type), layer);
+            if (layer == 1) {
+                createNode(NodeType::PUZZLE, 2, layer);
+                createNode(NodeType::FIGHT, randomVariant(NodeType::FIGHT), layer);
+            } else if (layer == 2) {
+                createNode(NodeType::FIGHT, 2, layer);
+                createNode(NodeType::PUZZLE, 1, layer);
+            } else {
+                createNode(NodeType::PUZZLE, randomVariant(NodeType::PUZZLE), layer);
+                createNode(NodeType::FIGHT, randomVariant(NodeType::FIGHT), layer);
             }
         }
 
-        // Последний слой всегда содержит одну комнату с боссом.
-        bossNode = createNode(
-            NodeType::BOSS,
-            (int)enemyVariants.size() - 1,
-            layerCount - 1
-        );
+        bossNode = createNode(NodeType::BOSS, (int)enemyVariants.size() - 1, layerCount - 1);
 
         generateConnections();
         calculatePositions();
@@ -976,7 +1013,7 @@ public:
         DrawCenteredTextRU("Выберите одну из доступных соседних комнат",
             SCREEN_WIDTH / 2.0f, 58, 17, DARKGRAY);
 
-        // Сначала рисуем переходы, чтобы узлы находились поверх линий.
+        //сначала ребра что бы вершины были поверх
         for (const MapNode& node : nodes) {
             for (int nextId : node.next) {
                 const MapNode& next = nodes[nextId];
@@ -1044,19 +1081,28 @@ public:
 enum class ScreenState { MENU, PUZZLE, MAP, FIGHT, VICTORY, CAT_FRIEND };
 
 int main() {
-    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Путешествие: задачи и сражения");
+    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Задачки и Драчки");
     SetTargetFPS(60);
-    russianFont = LoadRussianFont("DejaVuSans.ttf", 32);
+    russianFont = LoadRussianFont("HomeVideo-Regular.otf", 32);
 
     // ЗАГРУЗКА ТЕКСТУР
     texLeverBase = LoadTexture("kartinki/richag.png");
     texLeverOff = LoadTexture("kartinki/richag1.png");
     texLeverOn = LoadTexture("kartinki/richag2.png");
-    texSlime = LoadTexture("kartinki/slime1.gif");
+    slimeAnimation = LoadImageAnim("kartinki/slime.gif", &slimeFrameCount);
+    if (slimeAnimation.data == nullptr) {
+        slimeFrameCount = 0;
+        slimeAnimation = LoadImageAnim("slime.gif", &slimeFrameCount);
+    }
+    if (slimeAnimation.data != nullptr && slimeFrameCount > 0) {
+        texSlime = LoadTextureFromImage(slimeAnimation);
+    } else {
+        texSlime = LoadTexture("kartinki/slime1.gif");
+    }
     texStoneGuard = LoadTexture("kartinki/stoneguard.png");
 
     if (russianFont.texture.id == 0) {
-        TraceLog(LOG_WARNING, "Не удалось загрузить DejaVuSans.ttf. Проверьте расположение файла.");
+        TraceLog(LOG_WARNING, "Не удалось загрузить шрифт Проверьте расположение файла.");
     }
 
     ScreenState screen = ScreenState::MENU;
@@ -1105,7 +1151,9 @@ int main() {
         gameMap.enterSelected();
         currentMapPuzzleRewardGiven = false;
         if (type == NodeType::FIGHT || type == NodeType::BOSS) {
-            auto fight = make_unique<FightRoom>(variant);
+            unique_ptr<FightRoom> fight;
+            if (type == NodeType::BOSS) fight = make_unique<BossFightRoom>(variant);
+            else fight = make_unique<FightRoom>(variant);
             fight->setMedallion(medallionUsed);
             fight->setCrystal(crystalUsed);
             currentRoom = move(fight);
@@ -1119,6 +1167,17 @@ int main() {
 
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
+
+        if (slimeAnimation.data != nullptr && slimeFrameCount > 1 && texSlime.id != 0) {
+            slimeFrameTimer += dt;
+            if (slimeFrameTimer >= SLIME_FRAME_DURATION) {
+                slimeFrameTimer = 0.0f;
+                slimeCurrentFrame = (slimeCurrentFrame + 1) % slimeFrameCount;
+                unsigned char* pixels = (unsigned char*)slimeAnimation.data
+                    + (size_t)slimeCurrentFrame * slimeAnimation.width * slimeAnimation.height * 4;
+                UpdateTexture(texSlime, pixels);
+            }
+        }
 
         if (fading) {
             if (fadeToBlack) {
@@ -1181,11 +1240,7 @@ int main() {
                 if (!inventory.isOpen()) {
                     gameMap.update();
                     if (gameMap.hasSelection()) {
-                        if (IsKeyPressed(KEY_ENTER)) {
-                            createSelectedMapRoom();
-                        } else if (IsKeyPressed(KEY_ESCAPE)) {
-                            gameMap.cancelSelection();
-                        }
+                        createSelectedMapRoom();
                     }
                 }
             } else if (screen == ScreenState::FIGHT) {
@@ -1232,8 +1287,8 @@ int main() {
 
         if (screen == ScreenState::MENU) {
             DrawRectangleGradientV(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, {75, 78, 105, 255}, {35, 38, 55, 255});
-            DrawCenteredTextRU("ПУТЕШЕСТВИЕ", SCREEN_WIDTH / 2.0f, 170, 48, WHITE);
-            DrawCenteredTextRU("ЗАДАЧИ И СРАЖЕНИЯ", SCREEN_WIDTH / 2.0f, 230, 23, {220, 220, 230, 255});
+            DrawCenteredTextRU("ЗАДАЧКИ И ДРАЧКИ", SCREEN_WIDTH / 2.0f, 185, 43, WHITE);
+            DrawCenteredTextRU("СРАЖАЙСЯ-РЕШИЙ-СОБИРАЙ БИТЫ.", SCREEN_WIDTH / 2.0f, 245, 19, {220, 220, 230, 255});
             DrawRectangleRounded(startButton, 0.16f, 10, GREEN_ROOM);
             DrawRectangleRoundedLines(startButton, 0.16f, 10, WHITE);
             DrawCenteredTextRU("НАЧАТЬ", SCREEN_WIDTH / 2.0f, startButton.y + 20, 28, WHITE);
@@ -1255,8 +1310,8 @@ int main() {
             inventory.drawOverlay();
         } else if (screen == ScreenState::VICTORY) {
             DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, {44, 60, 53, 255});
-            DrawCenteredTextRU("ПУТЕШЕСТВИЕ ЗАВЕРШЕНО!", SCREEN_WIDTH / 2.0f, 260, 38, WHITE);
-            DrawCenteredTextRU("Вы прошли все комнаты этого маршрута.", SCREEN_WIDTH / 2.0f, 330, 22, WHITE);
+            DrawCenteredTextRU("ЗАДАЧКИ И ДРАЧКИ ЗАВЕРШЕНО!", SCREEN_WIDTH / 2.0f, 260, 38, WHITE);
+            DrawCenteredTextRU("Вы прошли все комнаты этого подземелья.", SCREEN_WIDTH / 2.0f, 330, 22, WHITE);
             DrawCenteredTextRU("Нажмите ENTER, чтобы вернуться в меню", SCREEN_WIDTH / 2.0f, 420, 19, {220, 220, 220, 255});
         } else if (screen == ScreenState::CAT_FRIEND) {
             DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, {58, 50, 62, 255});
@@ -1287,6 +1342,7 @@ int main() {
     UnloadTexture(texLeverOff);
     UnloadTexture(texLeverOn);
     UnloadTexture(texSlime);
+    if (slimeAnimation.data != nullptr) MemFree(slimeAnimation.data);
     UnloadTexture(texStoneGuard);
     CloseWindow();
     return 0;
